@@ -1,0 +1,6 @@
+{
+  "name": "bellbound",
+  "private": true,
+  "type": "module",
+  "description": "BELLBOUND — a duel of two-ended Hours, chain arithmetic and a shared Bell clock."
+}
