@@ -8,7 +8,7 @@ export function createCampaign(seed = 1) {
     seed,
     rivalIndex: 0,
     deckIds: [...STARTER_DECK_IDS],
-    unlockedRelics: [],
+    unlockedRelics: ['deep_pocket'],
     completedContracts: [],
     score: 0,
     wins: 0,

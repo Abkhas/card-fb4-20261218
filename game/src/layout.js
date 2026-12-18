@@ -5,7 +5,9 @@ export function handFanRects(count) {
   const n = Math.max(1, count);
   const step = LAYOUT.handCardW - LAYOUT.handOverlap;
   const total = LAYOUT.handCardW + (n - 1) * step;
-  const startX = (VIEW_W - total) / 2;
+  let startX = (VIEW_W - total) / 2;
+  // Keep the whole hand clear of the bottom-right action button when the hand grows.
+  if (startX + total > 748) startX = Math.max(12, 748 - total);
   const rotations = n === 1 ? [0] : Array.from({ length: n }, (_, i) => -4 + (8 * i) / (n - 1));
   const lifts = n === 1 ? [0] : Array.from({ length: n }, (_, i) => 6 * Math.abs((i - (n - 1) / 2) / ((n - 1) / 2)));
   return Array.from({ length: n }, (_, i) => ({
@@ -65,6 +67,17 @@ export function duelLayout() {
   };
 }
 
+export function tollModalLayout() {
+  return {
+    panel: { x: 262, y: 210, w: 500, h: 224 },
+    pay: { x: 282, y: 280, w: 220, h: 64 },
+    refuse: { x: 522, y: 280, w: 220, h: 64 },
+    splitLeft: { x: 282, y: 384, w: 44, h: 40 },
+    splitRight: { x: 698, y: 384, w: 44, h: 40 },
+    splitText: { x: 512, y: 410 },
+  };
+}
+
 export function titleLayout() {
   return {
     title: { x: 54, y: 118 },
@@ -77,18 +90,19 @@ export function titleLayout() {
 }
 
 export function draftLayout() {
-  const w = LAYOUT.draftCardW;
-  const h = LAYOUT.draftCardH;
+  const w = 196;
+  const h = 270;
   const gap = 38;
   const total = 3 * w + 2 * gap;
   const startX = (VIEW_W - total) / 2;
   return {
-    heading: { x: 512, y: 74 },
-    sub: { x: 512, y: 112 },
-    cards: [0, 1, 2].map((i) => ({ x: startX + i * (w + gap), y: 144, w, h, index: i })),
-    combo: { x: 512, y: 508 },
-    next: { x: 512, y: 574 },
-    footer: { x: 512, y: 620 },
+    heading: { x: 512, y: 54 },
+    sub: { x: 512, y: 88 },
+    cards: [0, 1, 2].map((i) => ({ x: startX + i * (w + gap), y: 104, w, h, index: i })),
+    combo: { x: 512, y: 388, w: 724, h: 42 },
+    next: { x: 512, y: 438, w: 724, h: 52 },
+    contracts: { x: 512, y: 498, w: 724, h: 104 },
+    footer: { x: 512, y: 624 },
   };
 }
 

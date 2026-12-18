@@ -12,16 +12,19 @@ export function applyBaitToValue(bait, value) {
   return value;
 }
 
-export function intentFor(rival, turn) {
+export function intentFor(rival, turn, thenBonus = 0) {
   const bait = rival.baits[(turn - 1) % rival.baits.length];
-  const then = rival.then[(turn - 1) % rival.then.length];
+  const baseThen = rival.then[(turn - 1) % rival.then.length];
+  const then = baseThen + thenBonus;
   const baitText = describeBait(bait);
   const line1 = `${rival.callout} NEXT: ${baitText}`;
   const line2 = `THEN: hits ${then}`;
   return {
     turn,
     bait,
+    baseThen,
     then,
+    thenBonus,
     baitText,
     line1,
     line2,

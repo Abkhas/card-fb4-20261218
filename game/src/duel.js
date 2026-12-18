@@ -8,6 +8,9 @@ import { intentFor } from './intent.js';
 import { isRingWindow, tollOverburns } from './clock.js';
 import { chainPreview, previewNextPlay, applyDamage } from './chain-rules.js';
 import { resolveRivalThen, resolveRivalTurn } from './rival-ai.js';
+import { defaultTollSplit, payToll, refuseToll } from './toll.js';
+
+export { payToll, refuseToll };
 
 function buildRivalDeck(rivalIndex, rng) {
   const start = (rivalIndex * 11 + 5) % CARDS.length;
@@ -50,13 +53,20 @@ function beginTurn(state, first) {
   state.ringedThisTurn = false;
   state.toolsUsed = {};
   state.flipsThisTurn = 0;
+  if (!first && state.player.mend > 0) {
+    const mendHeal = Math.min(state.player.maxHp - state.player.hp, state.player.mend);
+    if (mendHeal > 0) {
+      state.player.hp += mendHeal;
+      state.player.mend -= mendHeal;
+      state.stats.mendHealed += mendHeal;
+    }
+  }
   state.player.ward = first ? (state.mods.startingWard || 0) : 0;
-  state.rival.ward = 0;
   state.selectedUid = null;
   state.lastArithmetic = null;
   state.lastPlay = null;
   state.lastRing = null;
-  state.intent = intentFor(state.rivalDef, state.turn);
+  state.intent = intentFor(state.rivalDef, state.turn, state.tollNextBonus);
   state.stats.turns = state.turn;
   const drawn = drawCards(state, RULES.drawPerTurn);
   state.lastEvents = [{ type: 'turn-start', turn: state.turn, drawn: drawn.map((card) => card.name) }];
@@ -68,6 +78,7 @@ export function createDuel({ rivalIndex = 0, deckIds = STARTER_DECK_IDS, seed = 
   const deck = shuffle(buildDeckFromIds(deckIds), rng);
   const mergedMods = { ...emptyMods(), ...(mods || {}) };
   const maxHp = RULES.playerMaxHp + (mergedMods.maxHp || 0);
+  const maxEnergy = RULES.maxEnergy + (mergedMods.maxEnergy || 0);
   const state = {
     rivalIndex,
     rivalDef,
@@ -85,6 +96,7 @@ export function createDuel({ rivalIndex = 0, deckIds = STARTER_DECK_IDS, seed = 
       hp: maxHp,
       maxHp,
       ward: mergedMods.startingWard || 0,
+      mend: 0,
     },
     deck,
     hand: [],
@@ -100,8 +112,15 @@ export function createDuel({ rivalIndex = 0, deckIds = STARTER_DECK_IDS, seed = 
     grade: null,
     finalScore: 0,
     reward: 0,
-    energy: RULES.maxEnergy,
-    maxEnergy: RULES.maxEnergy,
+    energy: maxEnergy,
+    maxEnergy,
+    toll: 0,
+    tollDue: false,
+    tollRefusals: 0,
+    tollPaid: 0,
+    tollNextBonus: 0,
+    tollSplit: null,
+    lastToll: null,
     selectedUid: null,
     intent: null,
     baitPending: true,
@@ -133,6 +152,11 @@ export function createDuel({ rivalIndex = 0, deckIds = STARTER_DECK_IDS, seed = 
       baitsTriggered: 0,
       rivalRings: 0,
       rivalOverburns: 0,
+      tollsPaid: 0,
+      tollsRefused: 0,
+      tollPaidTotal: 0,
+      tollRefusedTotal: 0,
+      mendHealed: 0,
     },
   };
   drawCards(state, RULES.openingHand);
@@ -144,6 +168,9 @@ export function finishDuel(state, winner) {
   state.phase = winner === 'player' ? 'victory' : 'defeat';
   state.winner = winner;
   state.selectedUid = null;
+  state.toll = 0;
+  state.tollDue = false;
+  state.tollSplit = null;
   state.stats.turns = state.turn;
   if (winner === 'player') {
     const ratio = state.player.hp / state.player.maxHp;
@@ -167,6 +194,7 @@ export function selectCard(state, uid) {
 
 export function flipHandCard(state, uid) {
   if (state.phase !== 'player') return { ok: false, error: 'not player turn' };
+  if (state.tollDue) return { ok: false, error: 'resolve the Toll first' };
   if (state.toolsUsed.flip) return { ok: false, error: 'flip already used this turn' };
   if (state.energy < RULES.flipCost) return { ok: false, error: 'not enough energy' };
   const card = state.hand.find((item) => item.uid === uid);
@@ -182,6 +210,7 @@ export function flipHandCard(state, uid) {
 
 export function ringBell(state) {
   if (state.phase !== 'player') return { ok: false, error: 'not player turn' };
+  if (state.tollDue) return { ok: false, error: 'resolve the Toll first' };
   if (!isRingWindow(state.bell)) return { ok: false, error: 'Bell is not in the ring window' };
   if (state.energy < RULES.ringCost) return { ok: false, error: 'not enough energy' };
   if (state.ringedThisTurn || state.toolsUsed.ring) return { ok: false, error: 'already rang this turn' };
@@ -189,8 +218,8 @@ export function ringBell(state) {
   state.energy -= RULES.ringCost;
   state.ringedThisTurn = true;
   state.toolsUsed.ring = true;
-  const ringDamage = RULES.ringDamage + (state.mods.ringDamage || 0);
-  const hit = applyDamage(state.rival, ringDamage);
+  const steal = state.chainTotal + (state.mods.ringDamage || 0);
+  const hit = applyDamage(state.rival, steal, { pierce: RULES.ringPiercesWard });
   state.stats.damageDealt += hit.hpLoss;
   state.score += hit.hpLoss + 5;
   state.stats.rings += 1;
@@ -200,9 +229,13 @@ export function ringBell(state) {
   const heal = Math.min(state.player.maxHp - state.player.hp, state.mods.ringHeal || 0);
   if (heal > 0) state.player.hp += heal;
   state.bell = RULES.bellReset;
-  state.lastRing = { bellBefore, damage: hit.hpLoss, absorbed: hit.absorbed, drawn: drawn.length, heal, raw: ringDamage };
+  state.toll += 1;
+  state.tollDue = true;
+  state.tollSplit = defaultTollSplit(state);
+  state.lastRing = { bellBefore, damage: hit.hpLoss, absorbed: hit.absorbed, drawn: drawn.length, heal, raw: steal, tollAfter: state.toll };
   if (state.rival.hp <= 0) {
     finishDuel(state, 'player');
+    state.lastRing.tollAfter = 0;
     return { ok: true, action: 'ring', victory: true, ...state.lastRing };
   }
   return { ok: true, action: 'ring', victory: false, ...state.lastRing };
@@ -212,6 +245,7 @@ export function useRelic(state, relicId) {
   const relic = RELIC_BY_ID[relicId];
   if (!relic || !relic.action) return { ok: false, error: 'not an active relic' };
   if (state.phase !== 'player') return { ok: false, error: 'not player turn' };
+  if (state.tollDue) return { ok: false, error: 'resolve the Toll first' };
   if (state.toolsUsed[relic.action]) return { ok: false, error: 'tool already used this turn' };
   if (state.energy < relic.price) return { ok: false, error: 'not enough energy' };
   if (relic.action === 'flip') {
@@ -227,8 +261,8 @@ export function useRelic(state, relicId) {
   }
   if (relic.action === 'mend') {
     state.energy -= relic.price;
-    const amount = Math.min(state.player.maxHp - state.player.hp, (relic.amount || RULES.mendAmount) + (state.mods.mend || 0));
-    state.player.hp += amount;
+    const amount = (relic.amount || RULES.mendAmount) + (state.mods.mend || 0);
+    state.player.mend += amount;
     state.toolsUsed.mend = true;
     return { ok: true, action: 'mend', amount };
   }
@@ -238,6 +272,7 @@ export function useRelic(state, relicId) {
 
 export function playCard(state, uid) {
   if (state.phase !== 'player') return { ok: false, error: 'not player turn' };
+  if (state.tollDue) return { ok: false, error: 'resolve the Toll first' };
   const index = state.hand.findIndex((item) => item.uid === uid);
   if (index < 0) return { ok: false, error: 'card not in hand' };
   const card = state.hand[index];
@@ -332,6 +367,7 @@ export function playCard(state, uid) {
 
 export function endPlayerTurn(state) {
   if (state.phase !== 'player') return { ok: false, error: 'not player turn' };
+  if (state.tollDue) return { ok: false, error: 'resolve the Toll first' };
   if (state.chain.length > 0) {
     state.discard.push(...state.chain);
     state.chain = [];
@@ -360,6 +396,7 @@ export function endPlayerTurn(state) {
 export function getPrimaryAction(state) {
   if (state.phase === 'victory') return { kind: 'result', line1: 'VICTORY', line2: 'claim reward', enabled: true };
   if (state.phase === 'defeat') return { kind: 'result', line1: 'DEFEAT', line2: 'retry duel', enabled: true };
+  if (state.tollDue) return { kind: 'toll', line1: 'TOLL DUE', line2: `PAY ${state.toll} or REFUSE`, enabled: true, toll: state.toll };
   const selected = state.selectedUid ? state.hand.find((card) => card.uid === state.selectedUid) : null;
   if (selected) {
     const live = liveEnd(selected);
@@ -379,8 +416,8 @@ export function getPrimaryAction(state) {
     }
   }
   if (isRingWindow(state.bell) && state.energy >= RULES.ringCost && !state.ringedThisTurn && !state.toolsUsed.ring) {
-    const dmg = RULES.ringDamage + (state.mods.ringDamage || 0);
-    return { kind: 'ring', line1: 'RING BELL', line2: `steal ${dmg} · reset ${RULES.bellReset}`, enabled: true };
+    const steal = state.chainTotal + (state.mods.ringDamage || 0);
+    return { kind: 'ring', line1: 'RING BELL', line2: `steal ${steal} · reset ${RULES.bellReset}`, enabled: true, steal };
   }
   return { kind: 'end', line1: 'END TURN', line2: `${state.rival.callout} THEN hits ${state.intent.then}`, enabled: true };
 }
@@ -409,6 +446,8 @@ export function validateDuelData() {
     bell: duel.bell,
     rivalHp: duel.rival.hp,
     playerHp: duel.player.hp,
+    toll: duel.toll,
+    mend: duel.player.mend,
     intent: duel.intent.shortText,
   };
 }

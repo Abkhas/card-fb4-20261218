@@ -2,7 +2,7 @@
 import { COLORS, FONT, VIEW_H, VIEW_W } from './config.js';
 import { RIVALS } from './rivals.js';
 import { RELICS } from './relics.js';
-import { CONTRACTS } from './contracts.js';
+import { CONTRACTS, contractsForRival } from './contracts.js';
 import { drawBackdrop } from './render-table.js';
 import { drawRivalPortrait } from './render-portraits.js';
 import { drawCard, drawCardBack } from './render-cards.js';
@@ -132,23 +132,22 @@ export function drawTitleScreen(ctx, campaign, ui = {}) {
     stroke: 'rgba(4,7,18,0.9)',
     strokeWidth: 4,
   });
-  const howText = 'Flip two-ended Hours, chain suits +3 a link, twin +4. At Bell 1–3, RING to steal 9 and reset 6 — toll to 0 and overburn 6.';
+  const howText = 'Flip Hours, chain suits +3, twin +4. Bell 1–3: RING steals the chain total, resets Bell 6, Toll +1. TOLL DUE: PAY from Ward+Mend or REFUSE — Sable +6 Ward, NEXT +2.';
   const lines = wrapText(ctx, howText, how.w - 40, `bold 18px ${FONT.ui}`);
-  lines.slice(0, 4).forEach((line, index) => {
-    drawText(ctx, line, how.x + 20, how.y + 60 + index * 20, {
+  lines.slice(0, 5).forEach((line, index) => {
+    drawText(ctx, line, how.x + 20, how.y + 58 + index * 20, {
       font: `bold 18px ${FONT.ui}`,
       fill: '#fff1d2',
     });
   });
   const verbs = [
-    ['FLIP 1', 'wake the other end', COLORS.lime],
-    ['PLAY 1–3', 'chain suit +3, twin +4', COLORS.coral],
-    ['WARD 2', 'block 4 damage', COLORS.cyan],
-    ['MEND 2', 'heal 3 HP', '#ff8a8a'],
-    ['RING 1', 'Bell 1–3: steal 9, reset 6', COLORS.gold],
-    ['TOLL', 'each Hour −1; 0 = overburn 6', COLORS.violet],
+    ['RING 1', 'Bell 1–3: steal total, Bell → 6, Toll +1', COLORS.gold],
+    ['TOLL DUE', 'blocks actions until PAY or REFUSE', '#ff9a6a'],
+    ['PAY', 'spend Ward+Mend equal to Toll; Toll → 0', COLORS.cyan],
+    ['REFUSE', 'Sable +6 Ward, NEXT +2; debt stays', COLORS.coral],
+    ['WARD / MEND', '1 energy: +2 pool each', COLORS.lime],
   ];
-  const verbY = how.y + 150;
+  const verbY = how.y + 176;
   verbs.forEach(([verb, consequence, color], index) => {
     const y = verbY + index * 24;
     drawDiamond(ctx, how.x + 26, y - 6, 6, color);
@@ -183,9 +182,9 @@ export function drawTitleScreen(ctx, campaign, ui = {}) {
 export function drawDraftScreen(ctx, draft, ui = {}) {
   const L = draftLayout();
   drawBackdrop(ctx, ui.time || 0);
-  drawGlow(ctx, 512, 250, 340, '#ffcf6a', 0.12);
+  drawGlow(ctx, 512, 230, 340, '#ffcf6a', 0.12);
   drawText(ctx, 'REWARD DRAFT', L.heading.x, L.heading.y, {
-    font: `900 52px ${FONT.display}`,
+    font: `900 48px ${FONT.display}`,
     fill: COLORS.gold,
     align: 'center',
     stroke: 'rgba(8,6,18,0.96)',
@@ -195,7 +194,7 @@ export function drawDraftScreen(ctx, draft, ui = {}) {
   });
   const sub = draft.defeatedName ? `CHOOSE 1 OF 3  ·  ${draft.defeatedName.toUpperCase()} BROKEN` : 'CHOOSE 1 OF 3  ·  ADD IT TO YOUR DECK';
   drawText(ctx, sub, L.sub.x, L.sub.y, {
-    font: `900 22px ${FONT.ui}`,
+    font: `900 20px ${FONT.ui}`,
     fill: '#fff1d2',
     align: 'center',
     stroke: 'rgba(4,7,18,0.9)',
@@ -212,17 +211,17 @@ export function drawDraftScreen(ctx, draft, ui = {}) {
       rotation: index === 1 ? 0 : index === 0 ? -0.012 : 0.012,
     });
   });
-  // Combo rule strip: proves the second combination axis.
+  // Combo rule strip.
   const combo = draft.combo || { line: '6 + 6 + 4 + CHAIN +6 + TWIN +4 = 26', label: 'TWIN MELD + CHAIN' };
-  drawPanel(ctx, 150, 450, 724, 62, { r: 14, fill: 'rgba(7,12,30,0.86)', stroke: 'rgba(155,232,90,0.45)', lineWidth: 1.8 });
-  drawText(ctx, combo.label, 174, 486, {
-    font: `900 20px ${FONT.ui}`,
+  drawPanel(ctx, 150, L.combo.y, L.combo.w, L.combo.h, { r: 12, fill: 'rgba(7,12,30,0.86)', stroke: 'rgba(155,232,90,0.45)', lineWidth: 1.8 });
+  drawText(ctx, combo.label, 170, L.combo.y + 27, {
+    font: `900 18px ${FONT.ui}`,
     fill: COLORS.lime,
     stroke: 'rgba(4,7,18,0.9)',
     strokeWidth: 3,
   });
-  const comboFont = fitText(ctx, combo.line, 480, `900 28px ${FONT.ui}`, 24);
-  drawText(ctx, combo.line, 850, 488, {
+  const comboFont = fitText(ctx, combo.line, 480, `900 24px ${FONT.ui}`, 20);
+  drawText(ctx, combo.line, 850, L.combo.y + 29, {
     font: comboFont,
     fill: '#fff4d6',
     align: 'right',
@@ -232,23 +231,52 @@ export function drawDraftScreen(ctx, draft, ui = {}) {
   // Next rival strip.
   const next = draft.nextRival;
   if (next) {
-    drawPanel(ctx, 150, 524, 724, 64, { r: 14, fill: 'rgba(36,16,34,0.88)', stroke: 'rgba(255,138,92,0.5)', lineWidth: 1.8 });
-    drawRivalPortrait(ctx, next, 162, 532, 48);
-    drawText(ctx, `NEXT: ${next.name.toUpperCase()}`, 222, 550, {
-      font: `900 22px ${FONT.ui}`,
+    drawPanel(ctx, 150, L.next.y, L.next.w, L.next.h, { r: 12, fill: 'rgba(36,16,34,0.88)', stroke: 'rgba(255,138,92,0.5)', lineWidth: 1.8 });
+    drawRivalPortrait(ctx, next, 160, L.next.y + 6, 40);
+    drawText(ctx, `NEXT: ${next.name.toUpperCase()}`, 212, L.next.y + 22, {
+      font: `900 20px ${FONT.ui}`,
       fill: '#ffe6cf',
       stroke: 'rgba(4,7,18,0.9)',
       strokeWidth: 4,
     });
     const intentLine = draft.nextIntent ? draft.nextIntent.shortText : '';
-    const intentFont = fitText(ctx, intentLine, 630, `900 20px ${FONT.ui}`, 17);
-    drawText(ctx, intentLine, 222, 576, {
+    const intentFont = fitText(ctx, intentLine, 640, `900 18px ${FONT.ui}`, 14);
+    drawText(ctx, intentLine, 212, L.next.y + 43, {
       font: intentFont,
       fill: COLORS.gold,
       stroke: 'rgba(4,7,18,0.9)',
       strokeWidth: 4,
     });
   }
+  // Contracts panel: the next rival's three contracts and the campaign total.
+  const contracts = draft.contracts
+    || (next ? contractsForRival(RIVALS.indexOf(next)) : []);
+  const cleared = draft.contractsCleared ?? 0;
+  const total = draft.contractsTotal ?? CONTRACTS.length;
+  const cp = L.contracts;
+  drawPanel(ctx, 150, cp.y, cp.w, cp.h, { r: 12, fill: 'rgba(7,12,30,0.88)', stroke: 'rgba(56,214,245,0.45)', lineWidth: 1.8 });
+  const nextName = next ? next.name.toUpperCase() : 'NEXT RIVAL';
+  drawText(ctx, `NEXT CONTRACTS — ${nextName}  ·  ${cleared}/${total} CLEARED`, 170, cp.y + 24, {
+    font: `900 19px ${FONT.ui}`,
+    fill: COLORS.cyan,
+    stroke: 'rgba(4,7,18,0.9)',
+    strokeWidth: 3,
+  });
+  contracts.slice(0, 3).forEach((contract, index) => {
+    const y = cp.y + 48 + index * 20;
+    drawDiamond(ctx, 178, y - 6, 5, COLORS.lime);
+    drawText(ctx, contract.title, 192, y, {
+      font: `900 17px ${FONT.ui}`,
+      fill: '#fff4d6',
+      stroke: 'rgba(4,7,18,0.9)',
+      strokeWidth: 3,
+    });
+    const titleW = measureText(ctx, contract.title, `900 17px ${FONT.ui}`);
+    drawText(ctx, `— ${contract.desc}`, 192 + titleW + 8, y, {
+      font: `bold 16px ${FONT.ui}`,
+      fill: '#f4ead4',
+    });
+  });
   drawText(ctx, 'CLICK A CARD TO TAKE IT  ·  BOT 12/12', L.footer.x, L.footer.y, {
     font: `900 20px ${FONT.ui}`,
     fill: '#fff1d2',
@@ -339,9 +367,9 @@ function drawResultPanel(ctx, state, x, y, w, h, options = {}) {
   drawGearRing(ctx, cx, top + 110 * s, 150 * s, 22, isVictory ? '#ffe08a' : '#ff8a8a', 0.08, 2);
   // Heading.
   const heading = isVictory ? 'VICTORY' : 'DEFEAT';
-  const headingColor = isVictory ? COLORS.gold : '#ff7a7a';
+  const headingColor = isVictory ? COLORS.gold : '#ff8a8a';
   drawText(ctx, heading, cx, top + 104 * s, {
-    font: `900 ${Math.round(68 * s)}px ${FONT.display}`,
+    font: `900 ${Math.round(74 * s)}px ${FONT.display}`,
     fill: headingColor,
     align: 'center',
     stroke: 'rgba(6,8,20,0.96)',

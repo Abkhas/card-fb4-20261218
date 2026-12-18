@@ -3,6 +3,7 @@ import { VIEW_W, VIEW_H } from './config.js';
 import { createApp, renderApp, updateApp, handlePointerMove, handleClick, handleKey } from './app-state.js';
 import { stageShot } from './shots.js';
 import { drawDuelScreen } from './render-table.js';
+import { drawCoverScreen } from './render-cover.js';
 import { drawTitleScreen, drawDraftScreen, drawResultSplit } from './render-screens.js';
 import { createAnimations, settleAnimations } from './animations.js';
 
@@ -21,7 +22,10 @@ function setStatus(text) {
 
 function renderStaged(staged) {
   if (!staged) return;
-  if (staged.screen === 'duel') {
+  if (staged.screen === 'cover') {
+    drawCoverScreen(ctx, staged.duel, { time: 0, hover: null, animations: staged.animations });
+    setStatus(`Cover: Sable's Toll ${staged.duel.toll} due. Bell ${staged.duel.bell}.`);
+  } else if (staged.screen === 'duel') {
     drawDuelScreen(ctx, staged.duel, { time: 0, hover: null, animations: staged.animations });
     setStatus(`Duel against ${staged.duel.rival.name}. Bell ${staged.duel.bell}. Score ${staged.duel.score}.`);
   } else if (staged.screen === 'title') {
@@ -82,7 +86,7 @@ if (shot) {
     handleClick(app, x, y);
   });
   window.addEventListener('keydown', (event) => {
-    if ([' ', 'Enter', 'Escape'].includes(event.key)) event.preventDefault();
+    if ([' ', 'Enter', 'Escape', 'ArrowLeft', 'ArrowRight'].includes(event.key)) event.preventDefault();
     handleKey(app, event.key);
   });
 }

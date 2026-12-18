@@ -13,21 +13,21 @@ export const ACTIVE_RELICS = [
     id: 'iron_clasp',
     name: 'Iron Clasp',
     verb: 'WARD',
-    price: 2,
+    price: 1,
     action: 'ward',
-    amount: 4,
+    amount: 2,
     icon: 'clasp',
-    desc: 'Gain 4 Ward before the rival strikes.',
+    desc: 'Add 2 Ward to your pool before the rival strikes.',
   },
   {
     id: 'red_salve',
     name: 'Red Salve',
     verb: 'MEND',
-    price: 2,
+    price: 1,
     action: 'mend',
-    amount: 3,
+    amount: 2,
     icon: 'salve',
-    desc: 'Heal 3 HP.',
+    desc: 'Add 2 Mend to your pool; it heals at the start of your turn.',
   },
   {
     id: 'clapper',
@@ -36,7 +36,7 @@ export const ACTIVE_RELICS = [
     price: 1,
     action: 'ring',
     icon: 'clapper',
-    desc: 'At Bell 1–3: steal 9, draw 2, reset Bell to 6.',
+    desc: 'At Bell 1–3: steal the chain total, draw 2, reset Bell to 6. Toll +1.',
   },
 ];
 
@@ -45,7 +45,7 @@ export const PASSIVE_RELICS = [
   { id: 'bell_ear', name: 'Bell Ear', price: 0, unlock: 'rival:2', mod: { ringDamage: 1 }, desc: '+1 Ring damage.' },
   { id: 'salve_tin', name: 'Salve Tin', price: 0, unlock: 'rival:3', mod: { mend: 1 }, desc: '+1 Mend heal.' },
   { id: 'clasp_plate', name: 'Clasp Plate', price: 0, unlock: 'rival:4', mod: { ward: 1 }, desc: '+1 Ward tool.' },
-  { id: 'deep_pocket', name: 'Deep Pocket', price: 0, unlock: 'rival:5', mod: { ringDraw: 1 }, desc: '+1 card drawn on Ring.' },
+  { id: 'deep_pocket', name: 'Deep Pocket', price: 0, unlock: 'rival:5', mod: { maxEnergy: 1 }, desc: '+1 max energy each turn.' },
   { id: 'steady_hand', name: 'Steady Hand', price: 0, unlock: 'rival:6', mod: { startingWard: 2 }, desc: 'Start each duel with 2 Ward.' },
   { id: 'lucky_coin', name: 'Lucky Coin', price: 0, unlock: 'rival:7', mod: { startScore: 10 }, desc: '+10 starting score.' },
   { id: 'thick_coat', name: 'Thick Coat', price: 0, unlock: 'rival:8', mod: { maxHp: 3 }, desc: '+3 max HP.' },
@@ -69,6 +69,7 @@ export const RELIC_BY_ID = Object.fromEntries(RELICS.map((relic) => [relic.id, r
 export function emptyMods() {
   return {
     maxHp: 0,
+    maxEnergy: 0,
     ringDamage: 0,
     ward: 0,
     mend: 0,

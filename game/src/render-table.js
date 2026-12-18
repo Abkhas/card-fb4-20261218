@@ -6,7 +6,8 @@ import { liveEnd, deadEnd } from './cards.js';
 import { getPrimaryAction } from './duel.js';
 import { isRingWindow } from './clock.js';
 import { previewNextPlay } from './chain-rules.js';
-import { handFanRects, chainRowRects, duelLayout } from './layout.js';
+import { handFanRects, chainRowRects, duelLayout, tollModalLayout } from './layout.js';
+import { canPayToll, tollShortfall, defaultTollSplit } from './toll.js';
 import { drawRivalPortrait } from './render-portraits.js';
 import { drawCard, drawCardBack } from './render-cards.js';
 import {
@@ -284,7 +285,8 @@ function drawChipsRow(ctx, state, L, ui) {
     const affordable = state.energy >= relic.price;
     const ringBlocked = relic.action === 'ring' && !isRingWindow(state.bell);
     const flipBlocked = relic.action === 'flip' && !state.selectedUid;
-    const enabled = !used && affordable && !ringBlocked && !flipBlocked;
+    const tollBlocked = state.tollDue;
+    const enabled = !used && affordable && !ringBlocked && !flipBlocked && !tollBlocked;
     const hovered = ui.hover && ui.hover.type === 'chip' && ui.hover.index === index;
     ctx.save();
     ctx.globalAlpha = enabled ? 1 : 0.48;
@@ -425,9 +427,99 @@ function drawBaseline(ctx, state, L) {
   drawText(ctx, state.deck.length, base.deck.x + 16, base.deck.y + 8, { font: `900 22px ${FONT.ui}`, fill: '#fff4d6', stroke: 'rgba(4,7,18,0.9)', strokeWidth: 4 });
   drawIcon(ctx, 'discard', base.discard.x, base.discard.y, 20, COLORS.inkDim);
   drawText(ctx, state.discard.length, base.discard.x + 16, base.discard.y + 8, { font: `900 22px ${FONT.ui}`, fill: '#fff4d6', stroke: 'rgba(4,7,18,0.9)', strokeWidth: 4 });
-  if (state.player.ward > 0) {
-    drawIcon(ctx, 'clasp', 732, 622, 18, COLORS.cyan);
-    drawText(ctx, state.player.ward, 742, 630, { font: `900 21px ${FONT.ui}`, fill: COLORS.cyan, stroke: 'rgba(4,7,18,0.9)', strokeWidth: 4 });
+  // Pool chips: Ward, Mend and the outstanding Toll.
+  drawIcon(ctx, 'clasp', 300, 622, 18, COLORS.cyan);
+  drawText(ctx, `WARD ${state.player.ward}`, 314, 630, { font: `900 20px ${FONT.ui}`, fill: COLORS.cyan, stroke: 'rgba(4,7,18,0.9)', strokeWidth: 4 });
+  drawIcon(ctx, 'salve', 424, 622, 18, COLORS.coral);
+  drawText(ctx, `MEND ${state.player.mend}`, 438, 630, { font: `900 20px ${FONT.ui}`, fill: COLORS.coral, stroke: 'rgba(4,7,18,0.9)', strokeWidth: 4 });
+  drawIcon(ctx, 'bell', 548, 622, 18, state.tollDue ? '#ff9a6a' : COLORS.gold);
+  drawText(ctx, `TOLL ${state.toll}`, 562, 630, { font: `900 20px ${FONT.ui}`, fill: state.tollDue ? '#ffb38a' : COLORS.gold, stroke: 'rgba(4,7,18,0.9)', strokeWidth: 4 });
+}
+
+function drawTollModal(ctx, state, ui) {
+  const M = tollModalLayout();
+  const p = M.panel;
+  ctx.save();
+  ctx.shadowColor = 'rgba(0,0,0,0.65)';
+  ctx.shadowBlur = 24;
+  ctx.shadowOffsetY = 8;
+  const grad = ctx.createLinearGradient(p.x, p.y, p.x, p.y + p.h);
+  grad.addColorStop(0, 'rgba(46, 24, 44, 0.98)');
+  grad.addColorStop(1, 'rgba(12, 12, 30, 0.98)');
+  fillRoundRect(ctx, p.x, p.y, p.w, p.h, 18, grad, '#ffb36a', 3);
+  ctx.restore();
+  drawText(ctx, `TOLL DUE — PAY ${state.toll} OR REFUSE`, 512, p.y + 32, {
+    font: `900 24px ${FONT.ui}`,
+    fill: COLORS.gold,
+    align: 'center',
+    stroke: 'rgba(4,7,18,0.95)',
+    strokeWidth: 5,
+  });
+  const pools = state.player.ward + state.player.mend;
+  const shortfall = tollShortfall(state);
+  const sub = shortfall > 0
+    ? `WARD ${state.player.ward} + MEND ${state.player.mend} = ${pools} · SHORT ${shortfall}`
+    : `WARD ${state.player.ward} + MEND ${state.player.mend} = ${pools} · TOLL ${state.toll}`;
+  drawText(ctx, sub, 512, p.y + 58, {
+    font: `900 20px ${FONT.ui}`,
+    fill: shortfall > 0 ? COLORS.coral : '#fff1d2',
+    align: 'center',
+    stroke: 'rgba(4,7,18,0.9)',
+    strokeWidth: 4,
+  });
+  const canPay = canPayToll(state);
+  const split = state.tollSplit || defaultTollSplit(state);
+  const payHover = ui.hover && ui.hover.type === 'tollPay';
+  const refuseHover = ui.hover && ui.hover.type === 'tollRefuse';
+  // PAY button.
+  const payGrad = ctx.createLinearGradient(M.pay.x, M.pay.y, M.pay.x, M.pay.y + M.pay.h);
+  if (canPay) {
+    payGrad.addColorStop(0, '#fff0a8');
+    payGrad.addColorStop(0.5, '#ffc84a');
+    payGrad.addColorStop(1, '#e08a1e');
+  } else {
+    payGrad.addColorStop(0, '#33374f');
+    payGrad.addColorStop(1, '#1c2038');
+  }
+  fillRoundRect(ctx, M.pay.x, M.pay.y, M.pay.w, M.pay.h, 14, payGrad, canPay ? '#fff6cf' : 'rgba(255,255,255,0.2)', payHover && canPay ? 3.5 : 2.4);
+  const payText = canPay ? '#1a1020' : '#cfc8d8';
+  drawText(ctx, `PAY TOLL ${state.toll}`, M.pay.x + M.pay.w / 2, M.pay.y + 26, {
+    font: `900 24px ${FONT.ui}`, fill: payText, align: 'center', baseline: 'middle',
+  });
+  drawText(ctx, canPay ? `WARD ${split.wardPay} + MEND ${split.mendPay}` : `SHORT ${shortfall} — NEED ${shortfall} MORE`, M.pay.x + M.pay.w / 2, M.pay.y + 48, {
+    font: `900 18px ${FONT.ui}`, fill: canPay ? 'rgba(26,16,32,0.85)' : '#ffb3a8', align: 'center', baseline: 'middle',
+  });
+  // REFUSE button.
+  const refGrad = ctx.createLinearGradient(M.refuse.x, M.refuse.y, M.refuse.x, M.refuse.y + M.refuse.h);
+  refGrad.addColorStop(0, '#6a2a3a');
+  refGrad.addColorStop(1, '#3a1628');
+  fillRoundRect(ctx, M.refuse.x, M.refuse.y, M.refuse.w, M.refuse.h, 14, refGrad, refuseHover ? '#ffd0b8' : '#ff8a6a', refuseHover ? 3.5 : 2.4);
+  drawText(ctx, 'REFUSE', M.refuse.x + M.refuse.w / 2, M.refuse.y + 26, {
+    font: `900 24px ${FONT.ui}`, fill: '#fff4d6', align: 'center', baseline: 'middle',
+  });
+  drawText(ctx, `Sable +${RULES.tollRefuseWard} ward · NEXT ${state.intent.then + RULES.tollRefuseNext}`, M.refuse.x + M.refuse.w / 2, M.refuse.y + 48, {
+    font: `900 18px ${FONT.ui}`, fill: COLORS.gold, align: 'center', baseline: 'middle',
+  });
+  // Split controls: only when both pools are positive and the Toll is payable; otherwise auto-pay.
+  const bothPools = canPay && state.player.ward > 0 && state.player.mend > 0;
+  if (bothPools) {
+    const leftHover = ui.hover && ui.hover.type === 'tollSplitLeft';
+    const rightHover = ui.hover && ui.hover.type === 'tollSplitRight';
+    fillRoundRect(ctx, M.splitLeft.x, M.splitLeft.y, M.splitLeft.w, M.splitLeft.h, 10, 'rgba(22,30,62,0.96)', leftHover ? '#fff1b8' : 'rgba(255,224,138,0.5)', leftHover ? 3 : 2);
+    drawText(ctx, '◀', M.splitLeft.x + M.splitLeft.w / 2, M.splitLeft.y + 21, { font: `900 24px ${FONT.ui}`, fill: '#fff4d6', align: 'center', baseline: 'middle' });
+    fillRoundRect(ctx, M.splitRight.x, M.splitRight.y, M.splitRight.w, M.splitRight.h, 10, 'rgba(22,30,62,0.96)', rightHover ? '#fff1b8' : 'rgba(255,224,138,0.5)', rightHover ? 3 : 2);
+    drawText(ctx, '▶', M.splitRight.x + M.splitRight.w / 2, M.splitRight.y + 21, { font: `900 24px ${FONT.ui}`, fill: '#fff4d6', align: 'center', baseline: 'middle' });
+    drawText(ctx, `SPLIT: WARD ${split.wardPay} + MEND ${split.mendPay}`, 512, 410, {
+      font: `900 20px ${FONT.ui}`, fill: COLORS.cyan, align: 'center', stroke: 'rgba(4,7,18,0.9)', strokeWidth: 4,
+    });
+  } else if (canPay) {
+    drawText(ctx, `AUTO-PAY: WARD ${split.wardPay} + MEND ${split.mendPay}`, 512, 410, {
+      font: `900 20px ${FONT.ui}`, fill: COLORS.cyan, align: 'center', stroke: 'rgba(4,7,18,0.9)', strokeWidth: 4,
+    });
+  } else {
+    drawText(ctx, `PAY DISABLED — SHORT ${shortfall}`, 512, 410, {
+      font: `900 20px ${FONT.ui}`, fill: COLORS.coral, align: 'center', stroke: 'rgba(4,7,18,0.9)', strokeWidth: 4,
+    });
   }
 }
 
@@ -518,7 +610,8 @@ export function drawDuelScreen(ctx, state, ui = {}) {
   drawChainRow(ctx, state, L, ui);
   drawHandFan(ctx, state, L, ui);
   drawBaseline(ctx, state, L);
-  drawActionButton(ctx, state, L, ui);
+  if (state.tollDue) drawTollModal(ctx, state, ui);
+  else drawActionButton(ctx, state, L, ui);
   drawFloaters(ctx, ui);
   if (ui.animations && ui.animations.overburnFlash > 0) {
     ctx.save();

@@ -5,14 +5,15 @@ import { createDuel, selectCard, playCard, flipHandCard, ringBell, useRelic, end
 import { ACTIVE_RELICS } from './relics.js';
 import { RIVALS } from './rivals.js';
 import { intentFor } from './intent.js';
-import { evaluateContracts } from './contracts.js';
+import { evaluateContracts, contractsForRival, CONTRACTS } from './contracts.js';
 import { generateDraftOptions } from './draft.js';
+import { payToll, refuseToll, adjustTollSplit, canPayToll } from './toll.js';
 import {
   createAnimations, resetAnimations, triggerDeal, triggerFlip, triggerChainSnap,
   addFloater, updateAnimations,
 } from './animations.js';
 import { sfx, unlockAudio } from './sound.js';
-import { handFanRects, duelLayout, titleLayout, draftLayout, inRect, pointInRotatedRect } from './layout.js';
+import { handFanRects, duelLayout, titleLayout, draftLayout, tollModalLayout, inRect, pointInRotatedRect } from './layout.js';
 import { drawTitleScreen, drawDraftScreen, drawSingleResult } from './render-screens.js';
 import { drawDuelScreen } from './render-table.js';
 
@@ -69,6 +70,9 @@ function finishToResult(app, duel) {
       nextRival,
       nextIntent: nextRival ? intentFor(nextRival, 1) : null,
       combo: { label: 'TWIN MELD + CHAIN', line: '6 + 6 + 4 + CHAIN +6 + TWIN +4 = 26' },
+      contracts: nextRival ? contractsForRival(duel.rivalIndex + 1) : [],
+      contractsCleared: app.campaign.completedContracts.length + contracts.length,
+      contractsTotal: CONTRACTS.length,
     };
     app.pendingContracts = contracts;
     app.result = { state: duel, rewardCard: null, contracts, keyCards: [], threatLine: '' };
@@ -112,8 +116,38 @@ function handleRingResult(app, result) {
   const anim = app.animations;
   anim.bellPulse = 1;
   addFloater(anim, `RING -${result.damage}`, 512, 300, COLORS.gold, 36);
+  if (!result.victory) addFloater(anim, `TOLL +1 · TOLL ${app.duel.toll}`, 512, 342, COLORS.cyan, 26);
   sfx('ring');
   if (result.victory) finishToResult(app, app.duel);
+}
+
+export function handleTollPay(app) {
+  if (app.screen !== 'duel' || !app.duel || app.duel.phase !== 'player' || !app.duel.tollDue) return;
+  const result = payToll(app.duel);
+  if (!result.ok) {
+    addFloater(app.animations, `SHORT ${result.shortfall || 0}`, 512, 300, COLORS.coral, 28);
+    return;
+  }
+  addFloater(app.animations, `PAID ${result.toll}`, 512, 300, COLORS.gold, 32);
+  addFloater(app.animations, result.splitText, 512, 338, COLORS.cyan, 22);
+  sfx('ward');
+}
+
+export function handleTollRefuse(app) {
+  if (app.screen !== 'duel' || !app.duel || app.duel.phase !== 'player' || !app.duel.tollDue) return;
+  const result = refuseToll(app.duel);
+  if (!result.ok) return;
+  addFloater(app.animations, `REFUSED · Sable +${result.wardGain} ward`, 512, 300, COLORS.coral, 28);
+  addFloater(app.animations, `NEXT hits ${result.newThen}`, 512, 338, COLORS.gold, 24);
+  sfx('chain');
+}
+
+export function handleTollSplit(app, delta) {
+  if (app.screen !== 'duel' || !app.duel || !app.duel.tollDue) return;
+  if (!canPayToll(app.duel)) return;
+  if (app.duel.player.ward <= 0 || app.duel.player.mend <= 0) return;
+  const next = adjustTollSplit(app.duel, delta);
+  if (next) sfx('select');
 }
 
 function handleEndResult(app, result) {
@@ -158,6 +192,8 @@ export function onPrimary(app) {
   } else if (action.kind === 'end') {
     const result = endPlayerTurn(duel);
     handleEndResult(app, result);
+  } else if (action.kind === 'toll') {
+    handleTollPay(app);
   }
 }
 
@@ -184,7 +220,7 @@ export function useChip(app, index) {
     addFloater(app.animations, `+${result.amount} WARD`, 512, 300, COLORS.cyan, 28);
     sfx('ward');
   } else if (result.action === 'mend') {
-    addFloater(app.animations, `+${result.amount} HP`, 120, 590, COLORS.lime, 28);
+    addFloater(app.animations, `+${result.amount} MEND`, 512, 300, COLORS.lime, 28);
     sfx('mend');
   } else if (result.action === 'ring') {
     handleRingResult(app, result);
@@ -274,6 +310,15 @@ export function handlePointerMove(app, x, y) {
     return;
   }
   if (app.screen === 'duel' && app.duel) {
+    if (app.duel.tollDue) {
+      const M = tollModalLayout();
+      if (inRect(x, y, M.pay)) app.hover = { type: 'tollPay' };
+      else if (inRect(x, y, M.refuse)) app.hover = { type: 'tollRefuse' };
+      else if (inRect(x, y, M.splitLeft)) app.hover = { type: 'tollSplitLeft' };
+      else if (inRect(x, y, M.splitRight)) app.hover = { type: 'tollSplitRight' };
+      else app.hover = null;
+      return;
+    }
     const L = duelLayout();
     if (inRect(x, y, L.actionButton)) {
       app.hover = { type: 'action' };
@@ -317,6 +362,14 @@ export function handleClick(app, x, y) {
     return;
   }
   if (app.screen === 'duel' && app.duel) {
+    if (app.duel.tollDue) {
+      const M = tollModalLayout();
+      if (inRect(x, y, M.pay)) { handleTollPay(app); return; }
+      if (inRect(x, y, M.refuse)) { handleTollRefuse(app); return; }
+      if (inRect(x, y, M.splitLeft)) { handleTollSplit(app, -1); return; }
+      if (inRect(x, y, M.splitRight)) { handleTollSplit(app, 1); return; }
+      return;
+    }
     const L = duelLayout();
     if (inRect(x, y, L.actionButton)) {
       onPrimary(app);
@@ -364,6 +417,14 @@ export function handleKey(app, key) {
     return;
   }
   if (app.screen === 'duel' && app.duel && app.duel.phase === 'player') {
+    if (app.duel.tollDue) {
+      if (key === 'p' || key === 'P' || key === 'Enter') handleTollPay(app);
+      else if (key === 'r' || key === 'R') handleTollRefuse(app);
+      else if (key === 'ArrowLeft') handleTollSplit(app, -1);
+      else if (key === 'ArrowRight') handleTollSplit(app, 1);
+      else if (key === 'Escape') deselectCard(app);
+      return;
+    }
     if (key === ' ') {
       const result = endPlayerTurn(app.duel);
       handleEndResult(app, result);

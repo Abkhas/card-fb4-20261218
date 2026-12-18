@@ -55,7 +55,6 @@ export function resolveRivalThen(state) {
 
 export function resolveRivalTurn(state) {
   const events = [];
-  state.rival.ward = 0;
   if (isRingWindow(state.bell)) {
     events.push(...rivalRing(state));
     if (state.player.hp <= 0) return { events, outcome: 'defeat' };
